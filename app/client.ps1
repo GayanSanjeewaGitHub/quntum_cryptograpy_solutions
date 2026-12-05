@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\..\common.ps1"
 $openssl = Resolve-OpenSsl
 
-Write-Host "=== Classical TLS 1.3 client (RSA cert + ECDHE key exchange) ===" -ForegroundColor Cyan
+Write-Host "=== PQC-migrated TLS 1.3 client (RSA cert + hybrid ML-KEM-768 key exchange) ===" -ForegroundColor Cyan
 Write-Host "Connecting to $ConnectHost`:$Port and requesting /payload.txt`n"
 
 $requestFile = [System.IO.Path]::GetTempFileName()
@@ -26,7 +26,7 @@ try {
     # programs (piping a string can leave openssl waiting for EOF), so
     # shell out to cmd.exe which supports plain `<` file redirection.
     [System.IO.File]::WriteAllText($requestFile, "GET /payload.txt HTTP/1.0`r`n`r`n")
-    $cmdLine = "`"$openssl`" s_client -connect $ConnectHost`:$Port -tls1_3 -groups X25519:P-256:P-384 -quiet < `"$requestFile`""
+    $cmdLine = "`"$openssl`" s_client -connect $ConnectHost`:$Port -tls1_3 -groups X25519MLKEM768:SecP256r1MLKEM768:X25519:P-256 -quiet < `"$requestFile`""
     cmd.exe /c $cmdLine
 }
 finally {
