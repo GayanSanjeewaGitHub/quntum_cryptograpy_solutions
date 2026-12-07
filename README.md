@@ -4,8 +4,8 @@ A minimal, two-process demo for showing *why* "we already use TLS 1.3" is
 not, by itself, a quantum-safe answer — and exactly what changes when you
 migrate to post-quantum cryptography (PQC).
 
-This is the **classical baseline branch**. Switch to `pqc-migration` to
-see the quantum-resistant version and diff the two.
+This is the **PQC migration branch** (hybrid ML-KEM-768 key exchange).
+Switch to `main` to see the classical RSA/ECDHE baseline and diff the two.
 
 ## The story in one paragraph
 
@@ -45,7 +45,7 @@ quick, no-install POC — check your version with `openssl version`.
   it's not on `PATH` — `common.ps1` finds it automatically.
 - Python 3.8+ (for the sniffer only).
 
-## Running the classical demo
+## Running the PQC demo (this branch)
 
 Open three terminals in the repo root.
 
@@ -72,45 +72,49 @@ Open three terminals in the repo root.
 You'll see the confidential payload delivered successfully over a real
 TLS 1.3 handshake, **and** the sniffer terminal will show raw captured
 bytes being written to `harvested/capture_<timestamp>.bin`. Open that
-file in a hex viewer — it's ciphertext, not the transaction JSON. That
-file is exactly what today's attacker walks away with.
+file in a hex viewer — it's ciphertext, not the transaction JSON. The
+attacker still gets a copy, same as before — the difference is what
+that copy is worth to them long-term.
 
 ### Proving what was actually negotiated
 
 ```powershell
 $req = [System.IO.Path]::GetTempFileName()
 [System.IO.File]::WriteAllText($req, "GET /payload.txt HTTP/1.0`r`n`r`n")
-cmd /c "openssl s_client -connect 127.0.0.1:4444 -tls1_3 -groups X25519:P-256:P-384 -trace -quiet < `"$req`"" | Select-String "NamedGroup"
+cmd /c "openssl s_client -connect 127.0.0.1:4444 -tls1_3 -groups X25519MLKEM768:SecP256r1MLKEM768:X25519:P-256 -trace -quiet < `"$req`"" | Select-String "NamedGroup"
 ```
-On this branch every `NamedGroup` is a classical curve (`ecdh_x25519`,
-`secp256r1`, ...) — exactly the thing Shor's algorithm solves efficiently
-on a CRQC. RSA never shows up in that list at all — it's only used
-earlier, to sign the server's certificate.
+On this branch the negotiated `NamedGroup` is `X25519MLKEM768` — a
+hybrid of classical X25519 and lattice-based ML-KEM-768. ML-KEM's
+security reduces to a lattice problem with no known efficient quantum
+algorithm, so traffic harvested today stays safe even against a future
+cryptographically-relevant quantum computer (CRQC). RSA still only
+signs the certificate, same as on `main` — that part is unchanged here
+(see "What this POC intentionally does NOT cover" below).
 
-## Switching to the PQC branch
+## Comparing against the classical baseline
 
 ```powershell
-git checkout pqc-migration
+git checkout main
 ```
 
-Then re-run the same three steps above (server, sniffer, client) —
-**nothing else about how you run this changes.** Diff the two branches
-to see exactly what migrating to PQC required:
+Re-run the same three steps (server, sniffer, client) on `main` — the
+run instructions don't change between branches. Diff the two to see
+exactly what migrating to PQC required:
 
 ```powershell
 git diff main pqc-migration -- app/server.ps1 app/client.ps1
 ```
 
-The entire change is the `-groups` list passed to OpenSSL: the hybrid
-group `X25519MLKEM768` (classical X25519 **combined** with ML-KEM-768,
-per the IETF hybrid-KEM design) is offered first, with classical groups
-kept as fallback. No application code changed. No certificate changed —
-the server still authenticates with the same RSA cert; only the key
-exchange that derives the session's symmetric keys is now post-quantum.
-Run the same `-trace` command on that branch and `NamedGroup` will show
-`X25519MLKEM768` — ML-KEM's security reduces to a lattice problem with no
-known efficient quantum algorithm, so traffic harvested today stays safe
-even against a future CRQC.
+The entire change is the `-groups` list passed to OpenSSL: here, the
+hybrid group `X25519MLKEM768` (classical X25519 **combined** with
+ML-KEM-768, per the IETF hybrid-KEM design) is offered first, with
+classical groups kept as fallback. No application code changed. No
+certificate changed — the server still authenticates with the same RSA
+cert; only the key exchange that derives the session's symmetric keys
+is now post-quantum. On `main`, the same `-trace` command (with
+`-groups X25519:P-256:P-384`) shows only classical `NamedGroup` values
+(`ecdh_x25519`, `secp256r1`, ...) — exactly what Shor's algorithm solves
+efficiently on a CRQC.
 
 ## Why hybrid (X25519MLKEM768) and not pure ML-KEM?
 
